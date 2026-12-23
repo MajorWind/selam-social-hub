@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 
-import { fromHex, toHex } from "./atv/bytes";
+import { fromHex, toHex, utf8 } from "./atv/bytes";
 import { CompanionSession, type Credentials, Hid, PairingError } from "./atv/companion";
 import { candidatePorts, type RemoteKey } from "./remote-keys";
 import { canDiscover, dial, discover, type FoundDevice, linkBlocker, linkStore, portOpen, randomBytes } from "./net";
@@ -14,7 +14,7 @@ export * from "./remote-keys";
 export type LinkState = "unavailable" | "notLinked" | "connecting" | "linked" | "offline";
 export type LinkSnapshot = { state: LinkState; deviceName?: string; blocker?: "preview" | "oldInstall" };
 export type SendResult = "sent" | "notLinked" | "unsupported" | "noField" | "failed";
-export type PairingFailure = "unreachable" | "wrongCode" | "failed";
+export type PairingFailure = "unreachable" | "silent" | "wrongCode" | "failed";
 
 /** Thrown by the pairing steps with the reason the person can act on. */
 export class PairingFailed extends Error {
@@ -38,6 +38,35 @@ const hidFor: Partial<Record<RemoteKey, number>> = {
   volumeUp: Hid.volumeUp,
   volumeDown: Hid.volumeDown,
 };
+
+const AIRPLAY_PORT = 7000;
+const PIN_PROMPT = [
+  "POST /pair-pin-start HTTP/1.1",
+  "User-Agent: AirPlay/320.20",
+  "Connection: keep-alive",
+  "X-Apple-HKP: 3",
+  "Content-Type: application/octet-stream",
+  "Content-Length: 0",
+  "",
+  "",
+].join("\r\n");
+
+/**
+ * Asks the television, over its screen-sharing service, to bring up its code screen. Some Apple TVs stay silent to
+ * a remote pairing request until this has happened once. Returns the function that ends the request.
+ */
+async function promptForCode(host: string): Promise<() => void> {
+  try {
+    let answered: () => void = () => undefined;
+    const answer = new Promise<void>((resolve) => (answered = resolve));
+    const transport = await dial(host, AIRPLAY_PORT, { data: () => answered(), close: () => answered() }, 2000);
+    transport.write(utf8(PIN_PROMPT));
+    await Promise.race([answer, new Promise<void>((resolve) => setTimeout(() => resolve(), 1500))]);
+    return () => transport.close();
+  } catch {
+    return () => undefined;
+  }
+}
 
 let snapshot: LinkSnapshot = linkBlocker ? { state: "unavailable", blocker: linkBlocker } : { state: "notLinked" };
 const listeners = new Set<() => void>();
@@ -217,20 +246,41 @@ export const remoteLink = {
     if (snapshot.state === "unavailable") throw new PairingFailed("failed");
     pairing?.session.close();
     pairing = undefined;
-    const ports = device.port ? [device.port] : candidatePorts();
-    for (const port of ports) {
-      if (!device.port && !(await portOpen(device.host, port))) continue;
+    const answering: number[] = [];
+    const ask = async (port: number, waitMs: number): Promise<boolean> => {
       const next = new CompanionSession(dial, randomBytes);
       try {
         await next.open(device.host, port, 2500);
-        await next.pairStart(device.port ? 5000 : 2500);
+        if (!answering.includes(port)) answering.push(port);
+        await next.pairStart(waitMs);
         pairing = { session: next, device: { name: device.name, host: device.host, port } };
-        return;
+        return true;
       } catch {
         next.close();
+        return false;
+      }
+    };
+
+    if (device.port && (await ask(device.port, 6000))) return;
+    if (!answering.length) {
+      // No port known, or the known one is closed: look through the usual ones.
+      for (const port of candidatePorts()) {
+        if (port === device.port || !(await portOpen(device.host, port))) continue;
+        if (await ask(port, 2500)) return;
       }
     }
-    throw new PairingFailed("unreachable");
+    if (!answering.length) throw new PairingFailed("unreachable");
+
+    // The television is there but did not show a code: wake its code screen, then ask again.
+    const release = await promptForCode(device.host);
+    try {
+      for (const port of answering) {
+        if (await ask(port, port === device.port ? 8000 : 4000)) return;
+      }
+    } finally {
+      release();
+    }
+    throw new PairingFailed("silent");
   },
 
   /** Finishes pairing with the code from the television, keeps the keys on this phone and connects. */

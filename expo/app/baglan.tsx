@@ -55,8 +55,12 @@ export default function LinkScreen() {
       await remoteLink.beginPairing(device);
       setCode("");
       setTarget(device);
-    } catch {
-      setProblem(`${device.name} yanıt vermedi. Apple TV açık ve telefonla aynı Wi‑Fi'de olmalı.`);
+    } catch (error) {
+      setProblem(
+        error instanceof PairingFailed && error.reason === "silent"
+          ? `${device.name} bulundu ama kodu göstermedi. Televizyon açık ve ana ekranda olmalı; bir kez daha dene.`
+          : `${device.name} yanıt vermedi. Apple TV açık ve telefonla aynı Wi‑Fi'de olmalı.`,
+      );
     } finally {
       setBusy(false);
     }
