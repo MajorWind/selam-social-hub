@@ -75,3 +75,33 @@ export function leNumber(data: Uint8Array): number | bigint {
   for (let i = data.length - 1; i >= 0; i--) v = (v << 8n) | BigInt(data[i]);
   return v <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(v) : v;
 }
+
+const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+export function toBase64(data: Uint8Array): string {
+  let out = "";
+  for (let i = 0; i < data.length; i += 3) {
+    const n = (data[i] << 16) | ((data[i + 1] ?? 0) << 8) | (data[i + 2] ?? 0);
+    out += B64[n >> 18] + B64[(n >> 12) & 63];
+    out += i + 1 < data.length ? B64[(n >> 6) & 63] : "=";
+    out += i + 2 < data.length ? B64[n & 63] : "=";
+  }
+  return out;
+}
+
+export function fromBase64(text: string): Uint8Array {
+  const clean = text.replace(/[^A-Za-z0-9+/]/g, "");
+  const out = new Uint8Array(Math.floor((clean.length * 3) / 4));
+  let at = 0;
+  for (let i = 0; i < clean.length; i += 4) {
+    const n =
+      (B64.indexOf(clean[i]) << 18) |
+      (B64.indexOf(clean[i + 1] ?? "A") << 12) |
+      (B64.indexOf(clean[i + 2] ?? "A") << 6) |
+      B64.indexOf(clean[i + 3] ?? "A");
+    if (at < out.length) out[at++] = n >> 16;
+    if (at < out.length) out[at++] = (n >> 8) & 255;
+    if (at < out.length) out[at++] = n & 255;
+  }
+  return out;
+}

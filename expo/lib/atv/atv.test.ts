@@ -41,3 +41,13 @@ test("a property list with many entries reads back the same", () => {
   const value = { items: Array.from({ length: 40 }, (_, i) => `item ${i}`), ref: new Uid(3), n: 70000, ok: true };
   expect(readPlist(writePlist(value))).toEqual(value);
 });
+
+test("bytes survive the trip to the phone's socket part and back", async () => {
+  const { fromBase64, toBase64 } = await import("./bytes");
+  for (const size of [0, 1, 2, 3, 4, 255, 1000]) {
+    const data = Uint8Array.from({ length: size }, (_, i) => (i * 37 + size) & 255);
+    const text = toBase64(data);
+    expect(text).toBe(Buffer.from(data).toString("base64"));
+    expect([...fromBase64(text)]).toEqual([...data]);
+  }
+});
