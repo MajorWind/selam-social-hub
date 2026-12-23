@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { type GestureResponderEvent, View } from "react-native";
 
 import { tick } from "@/lib/haptics";
-import { clickToKey, type RemoteKey, swipeToKey } from "@/lib/remote";
+import { clickToKey, type RemoteKey, SWIPE_REPEAT, swipeToKey } from "@/lib/remote";
 import { cn } from "@/lib/utils";
 
 const DOTS: { key: RemoteKey; className: string }[] = [
@@ -14,7 +14,7 @@ const DOTS: { key: RemoteKey; className: string }[] = [
 
 /** The black glass clickpad: swipe to move, click the ring to step, click the middle to select. */
 export function Clickpad({ size, onKey }: { size: number; onKey: (key: RemoteKey) => void }) {
-  const start = useRef({ pageX: 0, pageY: 0, x: 0, y: 0 });
+  const start = useRef({ pageX: 0, pageY: 0, x: 0, y: 0, steps: 0 });
   const [lit, setLit] = useState<RemoteKey | undefined>(undefined);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -28,13 +28,22 @@ export function Clickpad({ size, onKey }: { size: number; onKey: (key: RemoteKey
 
   function onGrant(e: GestureResponderEvent) {
     const { pageX, pageY, locationX, locationY } = e.nativeEvent;
-    start.current = { pageX, pageY, x: locationX, y: locationY };
+    start.current = { pageX, pageY, x: locationX, y: locationY, steps: 0 };
+  }
+
+  // The focus moves while the finger is still sliding: one step per stretch travelled, not one per swipe.
+  function onMove(e: GestureResponderEvent) {
+    const { pageX, pageY } = e.nativeEvent;
+    const from = start.current;
+    const key = swipeToKey(pageX - from.pageX, pageY - from.pageY, from.steps > 0 ? SWIPE_REPEAT : undefined);
+    if (!key) return;
+    start.current = { ...from, pageX, pageY, steps: from.steps + 1 };
+    fire(key);
   }
 
   function onRelease(e: GestureResponderEvent) {
-    const dx = e.nativeEvent.pageX - start.current.pageX;
-    const dy = e.nativeEvent.pageY - start.current.pageY;
-    fire(swipeToKey(dx, dy) ?? clickToKey(start.current.x, start.current.y, size));
+    if (start.current.steps > 0) return;
+    fire(clickToKey(start.current.x, start.current.y, size));
   }
 
   const inner = Math.round(size * 0.56);
@@ -58,6 +67,7 @@ export function Clickpad({ size, onKey }: { size: number; onKey: (key: RemoteKey
       onMoveShouldSetResponder={() => true}
       onResponderTerminationRequest={() => false}
       onResponderGrant={onGrant}
+      onResponderMove={onMove}
       onResponderRelease={onRelease}
       className="items-center justify-center rounded-full bg-background"
       style={{ width: size, height: size }}

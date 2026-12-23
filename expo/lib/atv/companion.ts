@@ -79,6 +79,8 @@ export class CompanionSession {
   private setup: { secret: Uint8Array; salt: Uint8Array; serverPublic: Uint8Array } | undefined;
   private sid: bigint | undefined;
   private mutedFrom: number | undefined;
+  /** Whether the television lets the Apple TV set its volume; undefined until the Apple TV has said. */
+  volumeControl: boolean | undefined;
 
   constructor(
     private readonly dial: Dial,
@@ -220,12 +222,16 @@ export class CompanionSession {
     // Older and newer televisions differ here; the remote works without these two.
     await this.request("TVRCSessionStart", { ProtocolVersionKey: "1.2" }).catch(() => undefined);
     await this.request("_tiStart", {}).catch(() => undefined);
+    this.event("_interest", { _regEvents: ["_iMC"] });
   }
 
   /** One key press: down, then up. */
   async press(command: number): Promise<void> {
-    await this.request("_hidC", { _hBtS: 1, _hidC: command });
-    await this.request("_hidC", { _hBtS: 2, _hidC: command });
+    // Both halves go out at once, in order, so a press costs one trip to the television instead of two.
+    await Promise.all([
+      this.request("_hidC", { _hBtS: 1, _hidC: command }),
+      this.request("_hidC", { _hBtS: 2, _hidC: command }),
+    ]);
   }
 
   /** Wakes a sleeping television and puts an awake one to sleep. Returns what it did. */
@@ -347,6 +353,11 @@ export class CompanionSession {
 
   private handle(frame: number, message: OpackValue): void {
     if (!isDict(message)) return;
+    if (message._t === 1 && message._i === "_iMC" && isDict(message._c)) {
+      const flags = message._c._mcF;
+      if (typeof flags === "number" || typeof flags === "bigint") this.volumeControl = (Number(flags) & 0x100) !== 0;
+      return;
+    }
     let key: string | undefined;
     if (frame === Frame.PS_Next || frame === Frame.PV_Next) key = `f${frame}`;
     else if (message._t === 3) key = `x${String(message._x)}`;

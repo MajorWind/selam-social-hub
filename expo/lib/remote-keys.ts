@@ -32,9 +32,12 @@ export const keyLabels: Record<RemoteKey, string> = {
 /** A finger travelling at least this far on the clickpad is a swipe, not a click. */
 export const SWIPE_DISTANCE = 24;
 
+/** While the finger keeps sliding, every further stretch of this length moves one more step. */
+export const SWIPE_REPEAT = 30;
+
 /** The direction of a swipe across the clickpad, or undefined when the finger barely moved. */
-export function swipeToKey(dx: number, dy: number): RemoteKey | undefined {
-  if (Math.hypot(dx, dy) < SWIPE_DISTANCE) return undefined;
+export function swipeToKey(dx: number, dy: number, distance = SWIPE_DISTANCE): RemoteKey | undefined {
+  if (Math.hypot(dx, dy) < distance) return undefined;
   if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? "right" : "left";
   return dy > 0 ? "down" : "up";
 }

@@ -4,6 +4,7 @@ import { archiveValue, readPlist, textInputArchive, Uid, writePlist } from "./bp
 import { fromHex, fromUtf8, toHex, utf8 } from "./bytes";
 import { OpackFloat, pack, unpack } from "./opack";
 import { readTlv, writeTlv } from "./tlv8";
+import { CompanionSession } from "./companion";
 
 test("opack writes the bytes Apple devices expect", () => {
   expect(toHex(pack({ _i: "_hidC", _t: 2 }))).toBe("e2425f69455f68696443425f740a");
@@ -50,4 +51,15 @@ test("bytes survive the trip to the phone's socket part and back", async () => {
     expect(text).toBe(Buffer.from(data).toString("base64"));
     expect([...fromBase64(text)]).toEqual([...data]);
   }
+});
+
+test("the television saying it keeps its volume to itself is remembered", () => {
+  const session = new CompanionSession(async () => ({ write() {}, close() {} }), (n) => new Uint8Array(n));
+  const hear = (flags: number) =>
+    (session as unknown as { handle(frame: number, message: unknown): void }).handle(8, { _i: "_iMC", _t: 1, _c: { _mcF: flags } });
+  expect(session.volumeControl).toBeUndefined();
+  hear(0x0003);
+  expect(session.volumeControl).toBe(false);
+  hear(0x0103);
+  expect(session.volumeControl).toBe(true);
 });

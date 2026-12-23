@@ -199,6 +199,8 @@ export const remoteLink = {
         if (key === "power") await active.togglePower();
         else if (key === "mute") return (await active.toggleMute()) ? "sent" : "unsupported";
         else await active.press(hidFor[key] as number);
+        // The press is sent either way; when the television keeps its volume to itself, say so.
+        if ((key === "volumeUp" || key === "volumeDown") && active.volumeControl === false) return "unsupported";
         return "sent";
       },
       "failed",

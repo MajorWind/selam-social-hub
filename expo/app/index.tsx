@@ -95,7 +95,7 @@ export default function RemoteScreen() {
   function press(key: RemoteKey) {
     setLastKey(key);
     remoteLink.sendKey(key).then((result) => {
-      if (result === "unsupported") toast.show({ message: "Bu televizyon sesi Apple TV'den kapattırmıyor" });
+      if (result === "unsupported") toast.show({ message: "Televizyonun sesi Apple TV üzerinden ayarlanamıyor" });
       else if (result === "failed") toast.show({ message: `${keyLabels[key]} gönderilemedi` });
     });
   }
