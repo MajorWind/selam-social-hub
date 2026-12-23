@@ -1,13 +1,17 @@
 {
   "expo": {
-    "name": "Selam Social Hub",
+    "name": "TV Kumanda",
     "slug": "p26c0c57a19485bb3b8988a2dd882ab7f",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "dark",
     "scheme": "p26c0c57a19485bb3b8988a2dd882ab7f",
-    "platforms": ["ios", "android", "web"],
+    "platforms": [
+      "ios",
+      "android",
+      "web"
+    ],
     "ios": {
       "supportsTablet": false,
       "requireFullScreen": true,
