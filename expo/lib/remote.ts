@@ -7,6 +7,8 @@ import { CompanionSession, type Credentials, Hid, PairingError } from "./atv/com
 import { candidatePorts, type RemoteKey } from "./remote-keys";
 import { canDiscover, dial, discover, type FoundDevice, linkBlocker, linkStore, portOpen, randomBytes } from "./net";
 
+export { canDiscover, missingParts } from "./net";
+
 export * from "./remote-keys";
 
 export type LinkState = "unavailable" | "notLinked" | "connecting" | "linked" | "offline";

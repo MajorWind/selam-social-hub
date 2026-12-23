@@ -17,9 +17,11 @@ import { Button } from "@/components/ui/Button";
 import { Text } from "@/components/ui/Text";
 import { success } from "@/lib/haptics";
 import { canDiscover, discover, type FoundDevice } from "@/lib/net";
-import { cleanCode, PairingFailed, remoteLink, useRemoteLink } from "@/lib/remote";
+import { cleanCode, missingParts, PairingFailed, remoteLink, useRemoteLink } from "@/lib/remote";
 import { symbolProps } from "@/lib/symbols";
 import { useThemeColors } from "@/lib/theme";
+
+const partNames = { sockets: "ağ bağlantısı", crypto: "şifreleme", store: "anahtar saklama" } as const;
 
 const ADDRESS = /^\s*(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\s*$/;
 
@@ -107,8 +109,13 @@ export default function LinkScreen() {
         <Text className="mt-item text-[17px] leading-[22px] text-muted-foreground">
           {link.blocker === "preview"
             ? "Bu önizleme evindeki Wi‑Fi'ye erişemez. Apple TV'ye ancak telefonuna kurulan uygulama bağlanır."
-            : "Telefondaki uygulama bağlantı parçaları eklenmeden önce kurulmuş. Uygulamayı yeniden kurunca bağlanır."}
+            : "Telefona kurulan bu sürümde Apple TV'ye bağlanmak için gereken parçalar yok. Yeni bir kurulum gerekiyor."}
         </Text>
+        {missingParts.length > 0 ? (
+          <Text selectable className="mt-item text-[15px] leading-[20px] text-muted-foreground">
+            {`Eksik parça: ${missingParts.map((part) => partNames[part]).join(", ")}${canDiscover ? "" : ", TV arama"}`}
+          </Text>
+        ) : null}
       </View>
     );
   } else if (paired) {

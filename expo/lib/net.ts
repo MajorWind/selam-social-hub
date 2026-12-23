@@ -2,7 +2,7 @@
 // safe place for pairing keys. Each is a native part, so each is loaded only where the installed app has it.
 
 import { requireOptionalNativeModule } from "expo";
-import { Platform, TurboModuleRegistry } from "react-native";
+import { NativeModules, Platform, TurboModuleRegistry } from "react-native";
 
 import type { Dial } from "./atv/companion";
 
@@ -28,14 +28,23 @@ type StoreApi = {
 };
 
 const native = Platform.OS !== "web";
-const Tcp: TcpApi | null = native && TurboModuleRegistry?.get("TcpSockets") ? require("react-native-tcp-socket").default : null;
+// The socket part registers the older way, so it is looked up both ways.
+const hasSockets = native && Boolean(TurboModuleRegistry?.get("TcpSockets") ?? NativeModules?.TcpSockets);
+const Tcp: TcpApi | null = hasSockets ? require("react-native-tcp-socket").default : null;
 const Discovery: DiscoveryApi | null =
   native && TurboModuleRegistry?.get("ServiceDiscovery") ? require("@inthepocket/react-native-service-discovery") : null;
 const Crypto: CryptoApi | null = native && requireOptionalNativeModule("ExpoCrypto") ? require("expo-crypto") : null;
 const Store: StoreApi | null = native && requireOptionalNativeModule("ExpoSecureStore") ? require("expo-secure-store") : null;
 
+export type LinkPart = "sockets" | "crypto" | "store";
+
+/** The native parts the link needs that this install lacks. */
+export const missingParts: LinkPart[] = !native
+  ? []
+  : [...(Tcp ? [] : ["sockets" as const]), ...(Crypto ? [] : ["crypto" as const]), ...(Store ? [] : ["store" as const])];
+
 /** Why the link cannot work here, or undefined when everything it needs is present. */
-export const linkBlocker: "preview" | "oldInstall" | undefined = !native ? "preview" : Tcp && Crypto && Store ? undefined : "oldInstall";
+export const linkBlocker: "preview" | "oldInstall" | undefined = !native ? "preview" : missingParts.length ? "oldInstall" : undefined;
 
 export const canDiscover = Discovery !== null;
 

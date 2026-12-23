@@ -51,19 +51,33 @@ function statusLines(link: LinkSnapshot): { title: string; detail?: string } {
   }
 }
 const GAP = 16;
+const BODY_BOTTOM = 20;
+const POWER_ROW = 56;
+
+/** The widest remote whose whole body fits the height left between the status line and the text bar. */
+function fitRemote(width: number, room: number): { bodyWidth: number; keySize: number } {
+  const widest = Math.min(width - 32, 360);
+  for (let bodyWidth = widest; bodyWidth > 240; bodyWidth -= 4) {
+    const padSize = bodyWidth - PAD * 2;
+    const keySize = Math.min(Math.floor((padSize - GAP) / 2), 84);
+    const bodyHeight = PAD + POWER_ROW + padSize + GAP + 8 + keySize * 3 + GAP * 2 + BODY_BOTTOM;
+    if (bodyHeight <= room) return { bodyWidth, keySize };
+  }
+  return { bodyWidth: 240, keySize: 64 };
+}
 
 export default function RemoteScreen() {
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const colors = useThemeColors();
   const toast = useToast();
   useToastClearance(56);
   const [lastKey, setLastKey] = useState<RemoteKey | undefined>(undefined);
   const [text, setText] = useState("");
 
-  const bodyWidth = Math.min(width - 88, 300);
+  // Status line above (about 84) and the text bar below (about 64) stay on screen; the remote takes the rest.
+  const { bodyWidth, keySize } = fitRemote(width, height - insets.top - insets.bottom - 12 - 84 - 16 - 64);
   const padSize = bodyWidth - PAD * 2;
-  const keySize = Math.min(Math.floor((padSize - GAP) / 2), 96);
   const router = useRouter();
   const link = useRemoteLink();
   const linked = link.state === "linked";
@@ -155,7 +169,7 @@ export default function RemoteScreen() {
             width: bodyWidth,
             borderRadius: 52,
             padding: PAD,
-            paddingBottom: 72,
+            paddingBottom: BODY_BOTTOM,
             borderWidth: 1,
             borderColor: remoteMaterial.rim,
           }}
