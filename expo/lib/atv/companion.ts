@@ -247,6 +247,7 @@ export class CompanionSession {
 
   /** Silences the sound and brings it back. False when this television does not let the Apple TV set its volume. */
   async toggleMute(): Promise<boolean> {
+    if (this.volumeControl === false) return false;
     try {
       const answer = await this.request("_mcc", { _mcc: 5 });
       const volume = isDict(answer._c) ? answer._c._vol : undefined;
