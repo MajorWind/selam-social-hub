@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { clickToKey, swipeToKey } from "./remote";
+import { candidatePorts, cleanCode, clickToKey, swipeToKey } from "./remote-keys";
 
 test("a swipe moves in its main direction", () => {
   expect(swipeToKey(60, 10)).toBe("right");
@@ -19,4 +19,18 @@ test("a click in the middle selects, on the ring it moves", () => {
   expect(clickToKey(100, 190, 200)).toBe("down");
   expect(clickToKey(10, 100, 200)).toBe("left");
   expect(clickToKey(190, 100, 200)).toBe("right");
+});
+
+test("a pairing code is four digits, however it is typed", () => {
+  expect(cleanCode("1234")).toBe("1234");
+  expect(cleanCode(" 12 34 ")).toBe("1234");
+  expect(cleanCode("123")).toBeUndefined();
+  expect(cleanCode("12a4")).toBeUndefined();
+});
+
+test("the port from last time is tried first, once", () => {
+  const ports = candidatePorts(49160);
+  expect(ports[0]).toBe(49160);
+  expect(ports.filter((port) => port === 49160)).toHaveLength(1);
+  expect(candidatePorts()[0]).toBe(49152);
 });

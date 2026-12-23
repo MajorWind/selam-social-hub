@@ -15,7 +15,13 @@
     "ios": {
       "supportsTablet": false,
       "requireFullScreen": true,
-      "bundleIdentifier": "app.selamsocialhub.f8rx6z"
+      "bundleIdentifier": "app.selamsocialhub.f8rx6z",
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "TV Kumanda, aynı Wi‑Fi'deki Apple TV'yi bulup ona bağlanmak için yerel ağı kullanır.",
+        "NSBonjourServices": [
+          "_companion-link._tcp"
+        ]
+      }
     },
     "web": {
       "bundler": "metro",
@@ -28,7 +34,8 @@
       "expo-status-bar",
       "expo-web-browser",
       "expo-image",
-      "expo-font"
+      "expo-font",
+      "expo-secure-store"
     ],
     "android": {
       "package": "app.selamsocialhub.f8rx6z"

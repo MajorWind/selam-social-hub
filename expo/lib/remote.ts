@@ -1,66 +1,277 @@
-// Everything the remote can send, and the one place a real Apple TV link plugs in later.
+// Everything the remote can send, and the one place the app talks to the Apple TV.
 
-export type RemoteKey =
-  | "up"
-  | "down"
-  | "left"
-  | "right"
-  | "select"
-  | "back"
-  | "tv"
-  | "playPause"
-  | "volumeUp"
-  | "volumeDown"
-  | "mute"
-  | "power";
+import { useSyncExternalStore } from "react";
 
-export const keyLabels: Record<RemoteKey, string> = {
-  up: "Yukarı",
-  down: "Aşağı",
-  left: "Sol",
-  right: "Sağ",
-  select: "Seç",
-  back: "Geri",
-  tv: "TV",
-  playPause: "Oynat / Duraklat",
-  volumeUp: "Ses aç",
-  volumeDown: "Ses kıs",
-  mute: "Sessiz",
-  power: "Güç",
+import { fromHex, toHex } from "./atv/bytes";
+import { CompanionSession, type Credentials, Hid, PairingError } from "./atv/companion";
+import { candidatePorts, type RemoteKey } from "./remote-keys";
+import { canDiscover, dial, discover, type FoundDevice, linkBlocker, linkStore, portOpen, randomBytes } from "./net";
+
+export * from "./remote-keys";
+
+export type LinkState = "unavailable" | "notLinked" | "connecting" | "linked" | "offline";
+export type LinkSnapshot = { state: LinkState; deviceName?: string; blocker?: "preview" | "oldInstall" };
+export type SendResult = "sent" | "notLinked" | "unsupported" | "noField" | "failed";
+export type PairingFailure = "unreachable" | "wrongCode" | "failed";
+
+/** Thrown by the pairing steps with the reason the person can act on. */
+export class PairingFailed extends Error {
+  constructor(readonly reason: PairingFailure) {
+    super(reason);
+  }
+}
+
+type Saved = { name: string; host: string; port: number; phoneId: string; ltpk: string; ltsk: string; atvId: string; clientId: string };
+
+const PHONE_NAME = "TV Kumanda";
+const hidFor: Partial<Record<RemoteKey, number>> = {
+  up: Hid.up,
+  down: Hid.down,
+  left: Hid.left,
+  right: Hid.right,
+  select: Hid.select,
+  back: Hid.menu,
+  tv: Hid.home,
+  playPause: Hid.playPause,
+  volumeUp: Hid.volumeUp,
+  volumeDown: Hid.volumeDown,
 };
 
-/** A finger travelling at least this far on the clickpad is a swipe, not a click. */
-export const SWIPE_DISTANCE = 24;
+let snapshot: LinkSnapshot = linkBlocker ? { state: "unavailable", blocker: linkBlocker } : { state: "notLinked" };
+const listeners = new Set<() => void>();
+let saved: Saved | undefined;
+let session: CompanionSession | undefined;
+let pairing: { session: CompanionSession; device: FoundDevice } | undefined;
+let connectRun = 0;
+let loaded: Promise<void> | undefined;
+let queue: Promise<unknown> = Promise.resolve();
 
-/** The direction of a swipe across the clickpad, or undefined when the finger barely moved. */
-export function swipeToKey(dx: number, dy: number): RemoteKey | undefined {
-  if (Math.hypot(dx, dy) < SWIPE_DISTANCE) return undefined;
-  if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? "right" : "left";
-  return dy > 0 ? "down" : "up";
+function publish(next: LinkSnapshot) {
+  snapshot = next;
+  for (const listener of listeners) listener();
 }
 
-/** A click on the clickpad: the middle selects, the outer ring moves in the direction of the click. */
-export function clickToKey(x: number, y: number, size: number): RemoteKey {
-  const dx = x - size / 2;
-  const dy = y - size / 2;
-  if (Math.hypot(dx, dy) < size * 0.28) return "select";
-  if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? "right" : "left";
-  return dy > 0 ? "down" : "up";
+function credentialsOf(s: Saved): Credentials {
+  return { ltpk: fromHex(s.ltpk), ltsk: fromHex(s.ltsk), atvId: fromHex(s.atvId), clientId: fromHex(s.clientId) };
 }
 
-export type LinkState = "notLinked" | "linked";
+/** Finds the saved television again when its address or port changed since last time. */
+function lookUp(name: string, waitMs: number): Promise<FoundDevice | undefined> {
+  if (!canDiscover) return Promise.resolve(undefined);
+  return new Promise((resolve) => {
+    const done = (device?: FoundDevice) => {
+      clearTimeout(timer);
+      stop();
+      resolve(device);
+    };
+    const stop = discover((devices) => {
+      const match = devices.find((device) => device.name === name);
+      if (match) done(match);
+    });
+    const timer = setTimeout(() => done(undefined), waitMs);
+  });
+}
+
+async function openSession(host: string, port: number, target: Saved): Promise<CompanionSession> {
+  const next = new CompanionSession(dial, randomBytes);
+  await next.open(host, port, 2500);
+  try {
+    await next.start(credentialsOf(target), { name: PHONE_NAME, id: target.phoneId });
+    return next;
+  } catch (error) {
+    next.close();
+    throw error;
+  }
+}
+
+async function connect(): Promise<void> {
+  const target = saved;
+  if (!target || snapshot.state === "unavailable") return;
+  const run = ++connectRun;
+  session?.close();
+  session = undefined;
+  publish({ state: "connecting", deviceName: target.name });
+
+  const attempt = async (host: string, port: number): Promise<CompanionSession | undefined> => {
+    try {
+      return await openSession(host, port, target);
+    } catch (error) {
+      if (error instanceof PairingError) throw error;
+      return undefined;
+    }
+  };
+
+  try {
+    let next = await attempt(target.host, target.port);
+    if (!next && run === connectRun) {
+      const found = await lookUp(target.name, 4000);
+      if (found && run === connectRun) next = await attempt(found.host, found.port);
+      if (next && found) saved = { ...target, host: found.host, port: found.port };
+    }
+    if (!next && run === connectRun) {
+      for (const port of candidatePorts(target.port).slice(1)) {
+        if (run !== connectRun) break;
+        if (!(await portOpen(target.host, port))) continue;
+        next = await attempt(target.host, port);
+        if (next) {
+          saved = { ...target, port };
+          break;
+        }
+      }
+    }
+    if (run !== connectRun) {
+      next?.close();
+      return;
+    }
+    if (!next) {
+      publish({ state: "offline", deviceName: target.name });
+      return;
+    }
+    if (saved && saved !== target) await linkStore.save(JSON.stringify(saved)).catch(() => undefined);
+    session = next;
+    next.onClose = () => {
+      if (session !== next) return;
+      session = undefined;
+      publish({ state: "offline", deviceName: target.name });
+      setTimeout(() => {
+        if (!session && saved && snapshot.state === "offline") void connect();
+      }, 1500);
+    };
+    publish({ state: "linked", deviceName: target.name });
+  } catch {
+    // The television no longer accepts these keys (it was reset, or the phone was removed from it): pair again.
+    if (run !== connectRun) return;
+    saved = undefined;
+    await linkStore.clear();
+    publish({ state: "notLinked" });
+  }
+}
+
+function enqueue<T>(work: (active: CompanionSession) => Promise<T>, fallback: T, missing: T): Promise<T> {
+  const result = queue.then(async () => {
+    const active = session;
+    if (!active?.connected) return missing;
+    try {
+      return await work(active);
+    } catch {
+      return fallback;
+    }
+  });
+  queue = result;
+  return result;
+}
 
 /**
- * The link to the Apple TV. Nothing is linked yet, so every send reports that it did not go out;
- * the screen shows that instead of pretending.
+ * The link to the Apple TV. Screens send everything through here and read its state with `useRemoteLink`;
+ * a send that did not go out says so, and the screen shows that instead of pretending.
  */
 export const remoteLink = {
-  state: "notLinked" as LinkState,
-  deviceName: undefined as string | undefined,
-  sendKey(_key: RemoteKey): boolean {
-    return false;
+  getSnapshot: (): LinkSnapshot => snapshot,
+  subscribe(listener: () => void): () => void {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
   },
-  sendText(_text: string): boolean {
-    return false;
+
+  /** Reads the saved pairing once and connects; safe to call on every launch and every return to the app. */
+  wake(): Promise<void> {
+    if (snapshot.state === "unavailable") return Promise.resolve();
+    loaded ??= linkStore.load().then((raw) => {
+      try {
+        saved = raw ? (JSON.parse(raw) as Saved) : undefined;
+      } catch {
+        saved = undefined;
+      }
+    });
+    return loaded.then(() => {
+      if (saved && !session?.connected && snapshot.state !== "connecting") return connect();
+    });
+  },
+
+  sendKey(key: RemoteKey): Promise<SendResult> {
+    if (!session?.connected) {
+      void remoteLink.wake();
+      return Promise.resolve("notLinked");
+    }
+    return enqueue<SendResult>(
+      async (active) => {
+        if (key === "power") await active.togglePower();
+        else if (key === "mute") return (await active.toggleMute()) ? "sent" : "unsupported";
+        else await active.press(hidFor[key] as number);
+        return "sent";
+      },
+      "failed",
+      "notLinked",
+    );
+  },
+
+  sendText(text: string): Promise<SendResult> {
+    return enqueue<SendResult>(async (active) => ((await active.typeText(text)) ? "sent" : "noField"), "failed", "notLinked");
+  },
+
+  /** Asks the television to show its code. Without a port, the usual ones are tried in turn. */
+  async beginPairing(device: { name: string; host: string; port?: number }): Promise<void> {
+    if (snapshot.state === "unavailable") throw new PairingFailed("failed");
+    pairing?.session.close();
+    pairing = undefined;
+    const ports = device.port ? [device.port] : candidatePorts();
+    for (const port of ports) {
+      if (!device.port && !(await portOpen(device.host, port))) continue;
+      const next = new CompanionSession(dial, randomBytes);
+      try {
+        await next.open(device.host, port, 2500);
+        await next.pairStart(device.port ? 5000 : 2500);
+        pairing = { session: next, device: { name: device.name, host: device.host, port } };
+        return;
+      } catch {
+        next.close();
+      }
+    }
+    throw new PairingFailed("unreachable");
+  },
+
+  /** Finishes pairing with the code from the television, keeps the keys on this phone and connects. */
+  async finishPairing(code: string): Promise<void> {
+    const current = pairing;
+    if (!current) throw new PairingFailed("failed");
+    try {
+      const credentials = await current.session.pairFinish(code, PHONE_NAME);
+      const mac = Array.from(randomBytes(6), (byte) => byte.toString(16).padStart(2, "0").toUpperCase()).join(":");
+      saved = {
+        ...current.device,
+        phoneId: mac,
+        ltpk: toHex(credentials.ltpk),
+        ltsk: toHex(credentials.ltsk),
+        atvId: toHex(credentials.atvId),
+        clientId: toHex(credentials.clientId),
+      };
+      await linkStore.save(JSON.stringify(saved));
+    } catch (error) {
+      current.session.close();
+      pairing = undefined;
+      throw new PairingFailed(error instanceof PairingError ? "wrongCode" : "failed");
+    }
+    current.session.close();
+    pairing = undefined;
+    await connect();
+  },
+
+  cancelPairing(): void {
+    pairing?.session.close();
+    pairing = undefined;
+  },
+
+  /** Removes the pairing from this phone. */
+  async forget(): Promise<void> {
+    connectRun++;
+    saved = undefined;
+    const active = session;
+    session = undefined;
+    await linkStore.clear();
+    publish({ state: "notLinked" });
+    void active?.stop();
   },
 };
+
+export function useRemoteLink(): LinkSnapshot {
+  return useSyncExternalStore(remoteLink.subscribe, remoteLink.getSnapshot, remoteLink.getSnapshot);
+}

@@ -91,7 +91,10 @@ export default function RootLayout() {
                       headerShown: false,
                       ...platformStackOptions,
                     }}
-                  />
+                  >
+                    <Stack.Screen name="index" />
+                    <Stack.Screen name="baglan" options={{ headerShown: true, title: "Apple TV", headerBackTitle: "Kumanda", headerShadowVisible: false }} />
+                  </Stack>
                 </ExpandHost>
                 <ToastHost />
               </ThemeProvider>

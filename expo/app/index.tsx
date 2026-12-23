@@ -2,8 +2,10 @@ import { LinearGradient } from "expo-linear-gradient";
 import { requireOptionalNativeModule } from "expo";
 import type { AndroidSymbol } from "expo-symbols";
 import { SymbolView } from "expo-symbols";
-import { useState } from "react";
+import { useRouter } from "expo-router";
+import { useEffect, useState } from "react";
 import {
+  AppState,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -19,7 +21,7 @@ import { RemoteKeyButton } from "@/components/remote/RemoteKeyButton";
 import { Text } from "@/components/ui/Text";
 import { useToast, useToastClearance } from "@/components/ui/Toast";
 import { tick } from "@/lib/haptics";
-import { keyLabels, type RemoteKey, remoteLink } from "@/lib/remote";
+import { keyLabels, type LinkSnapshot, type RemoteKey, remoteLink, useRemoteLink } from "@/lib/remote";
 import { symbolProps } from "@/lib/symbols";
 import { remoteMaterial, useThemeColors } from "@/lib/theme";
 
@@ -27,6 +29,27 @@ import { remoteMaterial, useThemeColors } from "@/lib/theme";
 const clipboardReady = Platform.OS === "web" || requireOptionalNativeModule("ExpoClipboard") != null;
 
 const PAD = 16;
+
+function statusLines(link: LinkSnapshot): { title: string; detail?: string } {
+  switch (link.state) {
+    case "linked":
+      return { title: link.deviceName ?? "Apple TV" };
+    case "connecting":
+      return { title: link.deviceName ?? "Apple TV", detail: "Bağlanıyor…" };
+    case "offline":
+      return { title: link.deviceName ?? "Apple TV", detail: "Ulaşılamıyor. Aynı Wi‑Fi'de mi? Dokun" };
+    case "unavailable":
+      return {
+        title: "Apple TV bağlı değil",
+        detail:
+          link.blocker === "preview"
+            ? "Bu önizleme televizyona bağlanamaz; telefona kurulan uygulama bağlanır"
+            : "Bağlantı için uygulamanın yeniden kurulması gerekiyor",
+      };
+    default:
+      return { title: "Apple TV bağlı değil", detail: "Bağlamak için dokun" };
+  }
+}
 const GAP = 16;
 
 export default function RemoteScreen() {
@@ -41,11 +64,26 @@ export default function RemoteScreen() {
   const bodyWidth = Math.min(width - 88, 300);
   const padSize = bodyWidth - PAD * 2;
   const keySize = Math.min(Math.floor((padSize - GAP) / 2), 96);
-  const linked = remoteLink.state === "linked";
+  const router = useRouter();
+  const link = useRemoteLink();
+  const linked = link.state === "linked";
+  const status = statusLines(link);
+
+  // Connect on launch and whenever the app comes back to the front: the television drops idle phones.
+  useEffect(() => {
+    void remoteLink.wake();
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") void remoteLink.wake();
+    });
+    return () => subscription.remove();
+  }, []);
 
   function press(key: RemoteKey) {
     setLastKey(key);
-    remoteLink.sendKey(key);
+    remoteLink.sendKey(key).then((result) => {
+      if (result === "unsupported") toast.show({ message: "Bu televizyon sesi Apple TV'den kapattırmıyor" });
+      else if (result === "failed") toast.show({ message: `${keyLabels[key]} gönderilemedi` });
+    });
   }
 
   async function paste() {
@@ -64,13 +102,13 @@ export default function RemoteScreen() {
     }
   }
 
-  function sendText() {
+  async function sendText() {
     tick();
-    if (!remoteLink.sendText(text)) {
-      toast.show({ message: "Apple TV bağlı değil, yazı gönderilmedi" });
-      return;
-    }
-    setText("");
+    const result = await remoteLink.sendText(text);
+    if (result === "sent") setText("");
+    else if (result === "noField") toast.show({ message: "Televizyonda önce bir yazı alanı seç" });
+    else if (result === "notLinked") toast.show({ message: "Apple TV bağlı değil, yazı gönderilmedi" });
+    else toast.show({ message: "Yazı gönderilemedi" });
   }
 
   return (
@@ -85,22 +123,26 @@ export default function RemoteScreen() {
         contentContainerStyle={{ paddingTop: insets.top + 12, paddingBottom: 16, alignItems: "center" }}
       >
         <View className="w-full flex-row items-start px-margin pb-group">
-          <View className="flex-1">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${status.title}. ${status.detail ?? "Bağlı"}. Bağlantı ayarları`}
+            onPress={() => router.push("/baglan")}
+            className="min-h-[44px] flex-1 active:opacity-70"
+          >
             <View className="flex-row items-center gap-stack">
               <View
                 className="h-[8px] w-[8px] rounded-full"
                 style={{ backgroundColor: linked ? remoteMaterial.lampOn : remoteMaterial.lampOff }}
               />
-              <Text className="flex-1 text-[17px] font-semibold text-foreground">
-                {linked ? (remoteLink.deviceName ?? "Apple TV") : "Apple TV bağlı değil"}
+              <Text numberOfLines={1} className="shrink text-[17px] font-semibold text-foreground">
+                {status.title}
               </Text>
+              <SymbolView {...symbolProps("chevron.right")} size={16} tintColor={colors.mutedForeground} />
             </View>
-            {linked ? null : (
-              <Text className="mt-inline text-[13px] leading-[18px] text-muted-foreground">
-                Örnek mod: tuşlar henüz televizyona gitmiyor
-              </Text>
-            )}
-          </View>
+            {status.detail ? (
+              <Text className="mt-inline text-[13px] leading-[18px] text-muted-foreground">{status.detail}</Text>
+            ) : null}
+          </Pressable>
           <View className="items-end pl-inset">
             <Text className="text-[13px] leading-[18px] text-muted-foreground">Son tuş</Text>
             <Text className="text-[17px] font-semibold text-foreground">{lastKey ? keyLabels[lastKey] : "—"}</Text>

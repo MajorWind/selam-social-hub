@@ -1,0 +1,43 @@
+import { expect, test } from "bun:test";
+
+import { archiveValue, readPlist, textInputArchive, Uid, writePlist } from "./bplist";
+import { fromHex, fromUtf8, toHex, utf8 } from "./bytes";
+import { OpackFloat, pack, unpack } from "./opack";
+import { readTlv, writeTlv } from "./tlv8";
+
+test("opack writes the bytes Apple devices expect", () => {
+  expect(toHex(pack({ _i: "_hidC", _t: 2 }))).toBe("e2425f69455f68696443425f740a");
+  expect(toHex(pack(0x27))).toBe("2f");
+  expect(toHex(pack(0x28))).toBe("3028");
+  expect(toHex(pack(true))).toBe("01");
+  expect(toHex(pack(new OpackFloat(1)))).toBe("36000000000000f03f");
+  expect(toHex(pack(Uint8Array.of(1, 2)))).toBe("720102");
+});
+
+test("opack reads back what it wrote, and follows back-references", () => {
+  const message = { _c: { name: "Oturma Odası", big: 5555 * 2 ** 32, list: [1, "a", null, false], data: new Uint8Array(300).fill(7) }, _x: 70000 };
+  expect(unpack(pack(message))).toEqual(message);
+  // "abc" once, then a reference to the first remembered value.
+  expect(unpack(fromHex("d243616263a0"))).toEqual(["abc", "abc"]);
+});
+
+test("a long pairing value is split into chunks and joined again", () => {
+  const key = new Uint8Array(384).map((_, i) => i % 251);
+  const tlv = readTlv(writeTlv([[6, Uint8Array.of(3)], [3, key]]));
+  expect(tlv.get(6)).toEqual(Uint8Array.of(3));
+  expect(tlv.get(3)).toEqual(key);
+});
+
+test("text survives the trip through utf-8 and a keyboard archive", () => {
+  const text = "şifre çğıöü 🙂";
+  expect(fromUtf8(utf8(text))).toBe(text);
+  const session = Uint8Array.from({ length: 16 }, (_, i) => i);
+  const archive = textInputArchive(session, text);
+  expect(archiveValue(archive, ["textOperations", "keyboardOutput", "insertionText"])).toBe(text);
+  expect(archiveValue(archive, ["textOperations", "targetSessionUUID", "NS.uuidbytes"])).toEqual(session);
+});
+
+test("a property list with many entries reads back the same", () => {
+  const value = { items: Array.from({ length: 40 }, (_, i) => `item ${i}`), ref: new Uid(3), n: 70000, ok: true };
+  expect(readPlist(writePlist(value))).toEqual(value);
+});
