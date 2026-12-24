@@ -16,6 +16,7 @@ export default {
     extend: {
       colors: {
         background: semantic("background"),
+        glass: { DEFAULT: semantic("glass"), raised: semantic("glass-raised") },
         foreground: semantic("foreground"),
         card: { DEFAULT: semantic("card"), foreground: semantic("card-foreground") },
         primary: { DEFAULT: semantic("primary"), foreground: semantic("primary-foreground") },

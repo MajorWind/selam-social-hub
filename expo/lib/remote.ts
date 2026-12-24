@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 
 import { fromHex, toHex, utf8 } from "./atv/bytes";
 import { CompanionSession, type Credentials, Hid, PairingError } from "./atv/companion";
-import { candidatePorts, type RemoteKey } from "./remote-keys";
+import { candidatePorts, pauseSeconds, type RemoteKey } from "./remote-keys";
 import { canDiscover, dial, discover, type FoundDevice, linkBlocker, linkStore, portOpen, randomBytes } from "./net";
 
 export { canDiscover, missingParts } from "./net";
@@ -14,18 +14,25 @@ export * from "./remote-keys";
 export type LinkState = "unavailable" | "notLinked" | "connecting" | "linked" | "offline";
 export type LinkSnapshot = { state: LinkState; deviceName?: string; blocker?: "preview" | "oldInstall" };
 export type SendResult = "sent" | "notLinked" | "unsupported" | "noField" | "failed";
-export type PairingFailure = "unreachable" | "silent" | "wrongCode" | "failed";
+export type PairingFailure = "unreachable" | "silent" | "busy" | "locked" | "wrongCode" | "failed";
 
 /** Thrown by the pairing steps with the reason the person can act on. */
 export class PairingFailed extends Error {
-  constructor(readonly reason: PairingFailure) {
+  constructor(
+    readonly reason: PairingFailure,
+    /** The television's own reason number and the seconds it asked for, when it gave them. */
+    readonly code?: number,
+    readonly seconds?: number,
+  ) {
     super(reason);
   }
 }
 
 type Saved = { name: string; host: string; port: number; phoneId: string; ltpk: string; ltsk: string; atvId: string; clientId: string };
 
-const PHONE_NAME = "TV Kumanda";
+const PHONE_NAME = "AppleTV Remote";
+// How long the television gets to bring up its code before the request counts as unanswered.
+const PIN_WAIT = 12000;
 const hidFor: Partial<Record<RemoteKey, number>> = {
   up: Hid.up,
   down: Hid.down,
@@ -74,6 +81,7 @@ let saved: Saved | undefined;
 let session: CompanionSession | undefined;
 let pairing: { session: CompanionSession; device: FoundDevice } | undefined;
 let connectRun = 0;
+let pairRun = 0;
 let loaded: Promise<void> | undefined;
 let queue: Promise<unknown> = Promise.resolve();
 
@@ -127,7 +135,8 @@ async function connect(): Promise<void> {
     try {
       return await openSession(host, port, target);
     } catch (error) {
-      if (error instanceof PairingError) throw error;
+      // "Wait" and "busy" pass; any other refusal means the television no longer knows this phone.
+      if (error instanceof PairingError && pauseSeconds(error.retryAfter, error.code) === undefined) throw error;
       return undefined;
     }
   };
@@ -241,46 +250,87 @@ export const remoteLink = {
     return enqueue<SendResult>(async (active) => ((await active.typeText(text)) ? "sent" : "noField"), "failed", "notLinked");
   },
 
-  /** Asks the television to show its code. Without a port, the usual ones are tried in turn. */
-  async beginPairing(device: { name: string; host: string; port?: number }): Promise<void> {
+  /**
+   * Asks the television to show its code. Without a port, the usual ones are tried in turn. When the television
+   * asks for a pause first, `onWait` hears how many seconds and the request goes out again by itself.
+   */
+  async beginPairing(device: { name: string; host: string; port?: number }, onWait?: (seconds: number) => void): Promise<void> {
     if (snapshot.state === "unavailable") throw new PairingFailed("failed");
     pairing?.session.close();
     pairing = undefined;
-    const answering: number[] = [];
-    const ask = async (port: number, waitMs: number): Promise<boolean> => {
+    const run = ++pairRun;
+    type Answer = "shown" | "closed" | "quiet" | PairingError;
+    // One connection per request, held open for the whole wait: a request dropped half-way makes the television
+    // refuse the next ones for a while.
+    const ask = async (port: number, waitMs: number): Promise<Answer> => {
       const next = new CompanionSession(dial, randomBytes);
       try {
         await next.open(device.host, port, 2500);
-        if (!answering.includes(port)) answering.push(port);
-        await next.pairStart(waitMs);
-        pairing = { session: next, device: { name: device.name, host: device.host, port } };
-        return true;
       } catch {
-        next.close();
-        return false;
+        return "closed";
       }
+      try {
+        await next.pairStart(waitMs);
+      } catch (error) {
+        next.close();
+        if (run !== pairRun) throw new PairingFailed("failed");
+        return error instanceof PairingError ? error : "quiet";
+      }
+      if (run !== pairRun) {
+        next.close();
+        throw new PairingFailed("failed");
+      }
+      pairing = { session: next, device: { name: device.name, host: device.host, port } };
+      return "shown";
     };
 
-    if (device.port && (await ask(device.port, 6000))) return;
-    if (!answering.length) {
+    let ports = device.port ? [device.port] : [];
+    let answer: Answer = device.port ? await ask(device.port, PIN_WAIT) : "closed";
+    if (answer === "closed") {
       // No port known, or the known one is closed: look through the usual ones.
+      ports = [];
       for (const port of candidatePorts()) {
         if (port === device.port || !(await portOpen(device.host, port))) continue;
-        if (await ask(port, 2500)) return;
+        const heard = await ask(port, 2500);
+        if (heard === "closed") continue;
+        ports.push(port);
+        answer = heard;
+        if (heard !== "quiet") {
+          ports = [port];
+          break;
+        }
       }
+      if (!ports.length) throw new PairingFailed("unreachable");
     }
-    if (!answering.length) throw new PairingFailed("unreachable");
 
-    // The television is there but did not show a code: wake its code screen, then ask again.
-    const release = await promptForCode(device.host);
-    try {
-      for (const port of answering) {
-        if (await ask(port, port === device.port ? 8000 : 4000)) return;
+    let woken = false;
+    for (let waits = 0; answer !== "shown"; ) {
+      if (answer instanceof PairingError) {
+        if (answer.code === 5) throw new PairingFailed("locked", answer.code);
+        const seconds = pauseSeconds(answer.retryAfter, answer.code);
+        if (seconds === undefined || waits++ >= 3) throw new PairingFailed("busy", answer.code, answer.retryAfter);
+        onWait?.(seconds);
+        await new Promise<void>((resolve) => setTimeout(() => resolve(), seconds * 1000));
+        if (run !== pairRun) throw new PairingFailed("failed");
+        answer = await ask(ports[0], PIN_WAIT);
+        continue;
       }
-    } finally {
-      release();
+      // The television is there but showed nothing: wake its code screen once, then ask again.
+      if (woken) throw new PairingFailed("silent");
+      woken = true;
+      const release = await promptForCode(device.host);
+      try {
+        for (const port of ports) {
+          answer = await ask(port, PIN_WAIT);
+          if (answer !== "quiet" && answer !== "closed") {
+            ports = [port];
+            break;
+          }
+        }
+      } finally {
+        release();
+      }
     }
-    throw new PairingFailed("silent");
   },
 
   /** Finishes pairing with the code from the television, keeps the keys on this phone and connects. */
@@ -310,6 +360,7 @@ export const remoteLink = {
   },
 
   cancelPairing(): void {
+    pairRun++;
     pairing?.session.close();
     pairing = undefined;
   },

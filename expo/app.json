@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "TV Kumanda",
+    "name": "AppleTV Remote",
     "slug": "p26c0c57a19485bb3b8988a2dd882ab7f",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -17,7 +17,7 @@
       "requireFullScreen": true,
       "bundleIdentifier": "app.selamsocialhub.f8rx6z",
       "infoPlist": {
-        "NSLocalNetworkUsageDescription": "TV Kumanda, aynı Wi‑Fi'deki Apple TV'yi bulup ona bağlanmak için yerel ağı kullanır.",
+        "NSLocalNetworkUsageDescription": "AppleTV Remote, aynı Wi‑Fi'deki Apple TV'yi bulup ona bağlanmak için yerel ağı kullanır.",
         "NSBonjourServices": [
           "_companion-link._tcp"
         ]
@@ -38,6 +38,10 @@
       "expo-secure-store"
     ],
     "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0a1128"
+      },
       "package": "app.selamsocialhub.f8rx6z"
     }
   }

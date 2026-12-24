@@ -4,7 +4,7 @@ import { archiveValue, readPlist, textInputArchive, Uid, writePlist } from "./bp
 import { fromHex, fromUtf8, toHex, utf8 } from "./bytes";
 import { OpackFloat, pack, unpack } from "./opack";
 import { readTlv, writeTlv } from "./tlv8";
-import { CompanionSession } from "./companion";
+import { CompanionSession, PairingError } from "./companion";
 
 test("opack writes the bytes Apple devices expect", () => {
   expect(toHex(pack({ _i: "_hidC", _t: 2 }))).toBe("e2425f69455f68696443425f740a");
@@ -62,4 +62,22 @@ test("the television saying it keeps its volume to itself is remembered", () => 
   expect(session.volumeControl).toBe(false);
   hear(0x0103);
   expect(session.volumeControl).toBe(true);
+});
+
+test("a television that refuses to show its code says why and how long to wait", async () => {
+  // Its answer: a "next" pairing frame carrying error 3 (wait) and 10 seconds.
+  const body = pack({ _pd: writeTlv([[6, Uint8Array.of(2)], [7, Uint8Array.of(3)], [8, Uint8Array.of(10, 0)]]) });
+  const frame = Uint8Array.of(4, 0, 0, body.length, ...body);
+  const session = new CompanionSession(
+    async (_host, _port, on) => ({ write: () => queueMicrotask(() => on.data(frame)), close() {} }),
+    (n) => new Uint8Array(n),
+  );
+  await session.open("tv", 49153);
+  const refusal = await session.pairStart().then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  expect(refusal).toBeInstanceOf(PairingError);
+  expect((refusal as PairingError).code).toBe(3);
+  expect((refusal as PairingError).retryAfter).toBe(10);
 });

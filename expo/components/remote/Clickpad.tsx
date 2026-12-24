@@ -69,7 +69,7 @@ export function Clickpad({ size, onKey }: { size: number; onKey: (key: RemoteKey
       onResponderGrant={onGrant}
       onResponderMove={onMove}
       onResponderRelease={onRelease}
-      className="items-center justify-center rounded-full bg-background"
+      className="items-center justify-center rounded-full bg-glass"
       style={{ width: size, height: size }}
     >
       <View pointerEvents="none" className="absolute inset-0">
@@ -86,7 +86,7 @@ export function Clickpad({ size, onKey }: { size: number; onKey: (key: RemoteKey
       </View>
       <View
         pointerEvents="none"
-        className={cn("rounded-full border-hairline border-border", lit === "select" ? "bg-secondary" : "bg-card/60")}
+        className={cn("rounded-full border-hairline border-glass-raised", lit === "select" ? "bg-glass-raised" : "bg-glass-raised/60")}
         style={{ width: inner, height: inner }}
       />
     </View>

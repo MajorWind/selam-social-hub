@@ -42,7 +42,16 @@ const Frame = { PS_Start: 3, PS_Next: 4, PV_Start: 5, PV_Next: 6, E_OPACK: 8 } a
 const TIMEOUT = 5000;
 
 /** The television refused the code, or no longer knows this phone. */
-export class PairingError extends Error {}
+export class PairingError extends Error {
+  /** `code` is the television's reason (3 wait, 5 too many tries, 6 or 7 busy); `retryAfter` the seconds it asks for. */
+  constructor(
+    message: string,
+    readonly code?: number,
+    readonly retryAfter?: number,
+  ) {
+    super(message);
+  }
+}
 
 const derive = (salt: string, info: string, secret: Uint8Array) => hkdf(sha512, secret, utf8(salt), utf8(info), 32);
 const nonce8 = (label: string) => concat(new Uint8Array(4), utf8(label));
@@ -55,7 +64,10 @@ function pairingData(message: OpackDict): Map<number, Uint8Array> {
   const data = message._pd;
   if (!(data instanceof Uint8Array)) throw new PairingError("no pairing data");
   const tlv = readTlv(data);
-  if (tlv.has(Tlv.Error)) throw new PairingError(`pairing error ${tlv.get(Tlv.Error)?.[0]}`);
+  if (tlv.has(Tlv.Error)) {
+    const wait = tlv.get(Tlv.BackOff);
+    throw new PairingError("pairing refused", tlv.get(Tlv.Error)?.[0], wait ? leBytesToInt(wait) : undefined);
+  }
   return tlv;
 }
 

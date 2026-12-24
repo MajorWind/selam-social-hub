@@ -23,6 +23,26 @@ import { useThemeColors } from "@/lib/theme";
 
 const partNames = { sockets: "ağ bağlantısı", crypto: "şifreleme", store: "anahtar saklama" } as const;
 
+/** What went wrong asking for the code, in words the person can act on. */
+function pairingProblem(name: string, error: unknown): string {
+  const failure = error instanceof PairingFailed ? error : undefined;
+  const reason = failure?.code === undefined ? "" : ` (hata ${failure.code})`;
+  switch (failure?.reason) {
+    case "silent":
+      return `${name} bulundu ama kodu göstermedi. Televizyon açık ve ana ekranda olmalı; bir kez daha dene.`;
+    case "locked":
+      return `${name} çok fazla deneme yüzünden eşleşmeyi kilitledi${reason}. Apple TV'yi yeniden başlat, sonra tekrar dene.`;
+    case "busy":
+      return failure.seconds
+        ? `${name} yeni eşleşme için ${failure.seconds} saniye beklememizi istiyor${reason}. O kadar bekleyip tekrar dene.`
+        : `${name} şu an yeni eşleşme kabul etmiyor${reason}. Bir dakika bekleyip tekrar dene.`;
+    default:
+      return `${name} yanıt vermedi. Apple TV açık ve telefonla aynı Wi‑Fi'de olmalı.`;
+  }
+}
+
+const ASKING = "Apple TV'den kod isteniyor. 15 saniye kadar sürebilir, başka yere dokunma.";
+
 const ADDRESS = /^\s*(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\s*$/;
 
 export default function LinkScreen() {
@@ -36,6 +56,8 @@ export default function LinkScreen() {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | undefined>(undefined);
+  const [note, setNote] = useState(ASKING);
+  const waiting = (seconds: number) => setNote(`Apple TV ${seconds} saniye beklememizi istedi. Kod kendiliğinden yeniden istenecek.`);
   const codeField = useRef<TextInputInstance>(null);
 
   const paired = link.state === "linked" || link.state === "connecting" || link.state === "offline";
@@ -50,17 +72,14 @@ export default function LinkScreen() {
 
   async function choose(device: { name: string; host: string; port?: number }) {
     setProblem(undefined);
+    setNote(ASKING);
     setBusy(true);
     try {
-      await remoteLink.beginPairing(device);
+      await remoteLink.beginPairing(device, waiting);
       setCode("");
       setTarget(device);
     } catch (error) {
-      setProblem(
-        error instanceof PairingFailed && error.reason === "silent"
-          ? `${device.name} bulundu ama kodu göstermedi. Televizyon açık ve ana ekranda olmalı; bir kez daha dene.`
-          : `${device.name} yanıt vermedi. Apple TV açık ve telefonla aynı Wi‑Fi'de olmalı.`,
-      );
+      setProblem(pairingProblem(device.name, error));
     } finally {
       setBusy(false);
     }
@@ -88,7 +107,8 @@ export default function LinkScreen() {
       setCode("");
       const wrong = error instanceof PairingFailed && error.reason === "wrongCode";
       // The television shows a fresh code after a failed try.
-      const again = await remoteLink.beginPairing(target).then(
+      setNote("Yeni kod isteniyor…");
+      const again = await remoteLink.beginPairing(target, waiting).then(
         () => true,
         () => false,
       );
@@ -177,6 +197,9 @@ export default function LinkScreen() {
           className="h-[1px] w-[1px] opacity-0"
         />
         {busy ? <ActivityIndicator className="mt-group" color={colors.foreground} /> : null}
+        {busy && note !== ASKING ? (
+          <Text className="mt-item text-center text-[15px] leading-[20px] text-muted-foreground">{note}</Text>
+        ) : null}
         <Button
           variant="ghost"
           className="mt-group"
@@ -247,7 +270,12 @@ export default function LinkScreen() {
                 Bağlan
               </Button>
             </View>
-            {busy ? <ActivityIndicator className="mt-inset" color={colors.foreground} /> : null}
+            {busy ? (
+              <View className="mt-inset flex-row items-center gap-item">
+                <ActivityIndicator color={colors.foreground} />
+                <Text className="flex-1 text-[15px] leading-[20px] text-foreground">{note}</Text>
+              </View>
+            ) : null}
           </View>
         }
       />

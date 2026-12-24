@@ -164,6 +164,7 @@ export default function RemoteScreen() {
         </View>
 
         <LinearGradient
+          testID="remote-body"
           colors={remoteMaterial.aluminium}
           style={{
             width: bodyWidth,
@@ -200,7 +201,7 @@ export default function RemoteScreen() {
             <View style={{ gap: GAP }}>
               <RemoteKeyButton symbol="tv" label={keyLabels.tv} size={keySize} onPress={() => press("tv")} />
               <View
-                className="justify-between bg-background"
+                className="justify-between bg-glass"
                 style={{ width: keySize, height: keySize * 2 + GAP, borderRadius: keySize / 2 }}
               >
                 <RemoteKeyButton symbol="plus" label={keyLabels.volumeUp} size={keySize} onPress={() => press("volumeUp")} />

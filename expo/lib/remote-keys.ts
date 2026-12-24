@@ -62,3 +62,13 @@ export function cleanCode(typed: string): string | undefined {
   const digits = typed.replace(/[\s-]/g, "");
   return /^\d{4}$/.test(digits) ? digits : undefined;
 }
+
+/**
+ * After the television refuses a pairing request: the seconds to pause before asking again, or undefined when asking
+ * again will not help. Reasons 3 (wait), 6 and 7 (busy) pass by themselves; a wait over a minute is left to the person.
+ */
+export function pauseSeconds(retryAfter?: number, code?: number): number | undefined {
+  if (code !== undefined && code !== 3 && code !== 6 && code !== 7) return undefined;
+  if (retryAfter !== undefined && retryAfter > 60) return undefined;
+  return Math.max(retryAfter ?? 3, 2);
+}

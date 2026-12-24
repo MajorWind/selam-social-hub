@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { candidatePorts, cleanCode, clickToKey, SWIPE_REPEAT, swipeToKey } from "./remote-keys";
+import { candidatePorts, cleanCode, clickToKey, pauseSeconds, SWIPE_REPEAT, swipeToKey } from "./remote-keys";
 
 test("a swipe moves in its main direction", () => {
   expect(swipeToKey(60, 10)).toBe("right");
@@ -39,4 +39,13 @@ test("a finger that keeps sliding needs a longer stretch for each further step",
   expect(swipeToKey(26, 0)).toBe("right");
   expect(swipeToKey(26, 0, SWIPE_REPEAT)).toBeUndefined();
   expect(swipeToKey(0, -SWIPE_REPEAT, SWIPE_REPEAT)).toBe("up");
+});
+
+test("a television that asks for a pause is asked again after it; other refusals are not retried", () => {
+  expect(pauseSeconds(10, 3)).toBe(10);
+  expect(pauseSeconds(undefined, 7)).toBe(3);
+  expect(pauseSeconds(0, 6)).toBe(2);
+  expect(pauseSeconds(300, 3)).toBeUndefined();
+  expect(pauseSeconds(undefined, 2)).toBeUndefined();
+  expect(pauseSeconds(undefined, 5)).toBeUndefined();
 });

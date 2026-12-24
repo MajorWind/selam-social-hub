@@ -29,7 +29,7 @@ export function RemoteKeyButton({ symbol, android, label, onPress, size = 72, ic
         tick();
         onPress();
       }}
-      className={cn("items-center justify-center rounded-full bg-background active:bg-secondary", className)}
+      className={cn("items-center justify-center rounded-full bg-glass active:bg-glass-raised", className)}
       style={[{ width: size, height: size }, style]}
     >
       <SymbolView {...symbolProps(symbol, { android })} size={iconSize} tintColor={colors.foreground} />

@@ -3,40 +3,44 @@
 @tailwind utilities;
 
 /* RGB channels so tailwind.config.ts can add alpha; lib/theme.ts mirrors them as hex. The app is used in a dark
-   room, so both appearances share one dark set: black glass ground, aluminium as the accent. */
+   room, so both appearances share one dark set: dark navy ground, aluminium as the accent; the remote's keys stay black glass. */
 @layer base {
   :root {
-    --background: 8 8 10;
+    --background: 10 17 40;
     --foreground: 245 245 247;
-    --card: 27 27 30;
+    --card: 22 32 64;
     --card-foreground: 245 245 247;
     --primary: 212 213 216;
-    --primary-foreground: 8 8 10;
-    --secondary: 38 38 42;
+    --primary-foreground: 10 17 40;
+    --secondary: 33 46 86;
     --secondary-foreground: 245 245 247;
-    --muted: 38 38 42;
-    --muted-foreground: 160 160 167;
+    --muted: 33 46 86;
+    --muted-foreground: 172 179 199;
     --destructive: 255 105 97;
-    --destructive-foreground: 8 8 10;
-    --border: 48 48 52;
-    --input: 27 27 30;
+    --destructive-foreground: 10 17 40;
+    --border: 44 58 100;
+    --input: 22 32 64;
+    --glass: 8 8 10;
+    --glass-raised: 38 38 42;
   }
 
   .dark:root {
-    --background: 8 8 10;
+    --background: 10 17 40;
     --foreground: 245 245 247;
-    --card: 27 27 30;
+    --card: 22 32 64;
     --card-foreground: 245 245 247;
     --primary: 212 213 216;
-    --primary-foreground: 8 8 10;
-    --secondary: 38 38 42;
+    --primary-foreground: 10 17 40;
+    --secondary: 33 46 86;
     --secondary-foreground: 245 245 247;
-    --muted: 38 38 42;
-    --muted-foreground: 160 160 167;
+    --muted: 33 46 86;
+    --muted-foreground: 172 179 199;
     --destructive: 255 105 97;
-    --destructive-foreground: 8 8 10;
-    --border: 48 48 52;
-    --input: 27 27 30;
+    --destructive-foreground: 10 17 40;
+    --border: 44 58 100;
+    --input: 22 32 64;
+    --glass: 8 8 10;
+    --glass-raised: 38 38 42;
   }
 }
 
